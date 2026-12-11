@@ -1,0 +1,7 @@
+[
+  {"id": "P-1041", "name": "Jonas Becker",  "birth_date": "03.07.1958", "station": "Kardiologie 2B"},
+  {"id": "P-1042", "name": "Anna Müller",   "birth_date": "14.02.1971", "station": "Innere Medizin 3A"},
+  {"id": "P-1043", "name": "Anna Möller",   "birth_date": "22.09.1969", "station": "Innere Medizin 3A"},
+  {"id": "P-1044", "name": "Mehmet Yilmaz", "birth_date": "30.11.1984", "station": "Chirurgie 1C"},
+  {"id": "P-1045", "name": "Sophie Wagner", "birth_date": "08.05.1992", "station": "Neurologie 4D"}
+]

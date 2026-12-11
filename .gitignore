@@ -1,0 +1,11 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Local runtime data (never commit: may hold test letters)
+mini_kis/data/
+
+# Tesseract language files (large binaries; see README for setup)
+tessdata/
