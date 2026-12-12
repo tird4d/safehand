@@ -6,6 +6,7 @@ __pycache__/
 
 # Local runtime data (never commit: may hold test letters)
 mini_kis/data/
+agent/state/
 
 # Tesseract language files (large binaries; see README for setup)
 tessdata/

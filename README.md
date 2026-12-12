@@ -27,3 +27,21 @@ from `C:\Program Files\Tesseract-OCR\tessdata\` and download
 
 Flags: `--chaos off|low|high`, `--seed <int>`, `--data <letters.json>`.
 Patients: `P-1041` … `P-1045` (`P-1042` Anna Müller and `P-1043` Anna Möller are deliberately similar).
+
+## M2 – Flow engine, primitives, guardrails
+
+Start Mini-KIS first (a fresh `--data` file keeps test runs independent), then run a job:
+
+```powershell
+.\.venv\Scripts\python.exe -m mini_kis.app --chaos low --data $env:TEMP\letters.json
+.\.venv\Scripts\python.exe -m agent.main --job agent/examples/job_ok.json          # -> done
+.\.venv\Scripts\python.exe -m agent.main --job agent/examples/job_wrong_name.json  # -> needs_review
+.\.venv\Scripts\python.exe -m pytest -q agent                                     # engine tests (fake KIS)
+```
+
+The agent uses the real mouse and keyboard: do not touch them while a job runs.
+Running `job_ok.json` twice ends in `needs_review` on purpose (the letter is already saved);
+use `--job-id JOB-xyz` for a new ID.
+
+The flow is [agent/flows/mini_kis/v1/discharge_letter.yaml](agent/flows/mini_kis/v1/discharge_letter.yaml).
+In production, flows would be stored centrally in the gateway and versioned; here they live in the agent folder.

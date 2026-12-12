@@ -1,0 +1,67 @@
+# Discharge letter (Entlassbrief) into Mini-KIS, version 1.
+# Data, not code: the engine runs these steps in order and enforces the
+# guardrails (agent/engine/guardrails.py), whatever this file says.
+flow: discharge_letter
+kis: mini-kis
+version: 1
+
+# Popups this KIS shows at random moments: dismissed automatically.
+# Any other popup stops the job (needs_review).
+known_popups:
+  - { text: "Sitzung läuft in 5 Minuten ab.", button: "OK" }
+  - { text: "Neue Laborwerte verfügbar.", button: "Schließen" }
+
+steps:
+  - id: open_patient
+    action: type
+    target: { label: "Patient-ID" }
+    value: "{{job.patient_id}}"
+
+  - id: click_open
+    action: click
+    target: { text: "Öffnen" }
+    # Wait for the result of *this* click. Waiting for "Name:" (as in SPEC)
+    # could pass at once if an earlier patient is still on screen.
+    wait_after: { until_text_visible: "Patient {{job.patient_id}} geöffnet", timeout_s: 10 }
+
+  - id: check_identity
+    action: verify
+    target: { label: "Name" }
+    expected: "{{job.patient_name}}"
+    mode: exact
+    on_fail: needs_review
+
+  - id: check_not_already_saved
+    action: verify_absent
+    target: { list: "Gespeicherte Briefe" }
+    expected: "{{job.id}}"
+    on_fail: needs_review
+
+  - id: write_letter
+    action: type
+    target: { label: "Entlassbrief" }
+    value: "{{job.letter}}"
+    requires: [check_identity, check_not_already_saved]
+
+  # The job ID goes into the KIS with the letter, so check_not_already_saved
+  # can see it in the saved-letters list next time (idempotency).
+  - id: write_reference
+    action: type
+    target: { label: "Referenz" }
+    value: "{{job.id}}"
+    requires: [check_identity, check_not_already_saved]
+
+  - id: save
+    action: click
+    target: { text: "Speichern" }
+    writes: true
+    requires: [check_identity, check_not_already_saved, write_letter, write_reference]
+    wait_after: { until_text_visible: "Gespeichert", timeout_s: 15 }
+
+  - id: confirm
+    action: verify
+    target: { label: "Entlassbrief" }
+    expected: "{{job.letter}}"
+    mode: fuzzy
+    min_similarity: 0.95
+    on_fail: needs_review

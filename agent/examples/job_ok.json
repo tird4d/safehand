@@ -1,0 +1,8 @@
+{
+  "id": "JOB-1001",
+  "job_type": "discharge_letter",
+  "target_kis": "mini-kis",
+  "patient_id": "P-1042",
+  "patient_name": "Anna Müller",
+  "letter": "Entlassbrief\n\nSehr geehrte Kollegin, sehr geehrter Kollege,\nwir berichten über Frau Anna Müller, geb. 14.02.1971, stationär vom 03.12. bis 10.12.2026.\n\nDiagnose: Ambulant erworbene Pneumonie (J18.9).\nTherapie: Ampicillin/Sulbactam i.v., Umstellung auf orale Therapie am 4. Tag.\nEntlassmedikation: Amoxicillin 1000 mg 1-0-1 für 3 weitere Tage.\n\nMit freundlichen Grüßen\nDr. med. M. Weber"
+}
