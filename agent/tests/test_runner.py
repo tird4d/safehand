@@ -59,6 +59,16 @@ def test_other_job_id_with_same_prefix_does_not_block(kis, runner):
     assert runner.run(FLOW, make_job()).status == "done"
 
 
+def test_ocr_near_match_counts_as_maybe_saved(kis, runner):
+    # OCR (confidence < 1) may have read JOB-1 as JOB-l: do not risk a duplicate.
+    kis.read_confidence = 0.95
+    kis.saved.append(("P-1042", "old letter", "JOB-l"))
+    result = runner.run(FLOW, make_job())
+    assert result.status == "needs_review"
+    assert result.step_id == "check_not_already_saved"
+    assert len(kis.saved) == 1
+
+
 def test_known_popup_is_dismissed(kis, runner):
     kis.popup = "Sitzung läuft in 5 Minuten ab."
     assert runner.run(FLOW, make_job()).status == "done"

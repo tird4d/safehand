@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 TARGET_KINDS = ("label", "text", "list")
+FIELD_POSITIONS = ("right", "below")
 
 
 @dataclass(frozen=True)
@@ -20,10 +21,14 @@ class Target:
     kind "label": the input field that belongs to a label, e.g. "Patient-ID"
     kind "text":  visible text, e.g. a button "Öffnen" or a status "Gespeichert"
     kind "list":  a list, read as all its rows, e.g. "Gespeicherte Briefe"
+
+    field: where the field is, seen from its label ("right" or "below").
+    Only pixel-based locators need it; the UI tree knows which field is which.
     """
 
     kind: str
     value: str
+    field: str = "right"
 
 
 @dataclass(frozen=True)
@@ -41,6 +46,10 @@ class ReadResult:
 
 class Locator(Protocol):
     name: str
+
+    def focus(self) -> None:
+        """Bring the KIS window to the front, so clicks land on it."""
+        ...
 
     def find(self, target: Target) -> Match | None: ...
 

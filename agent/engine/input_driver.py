@@ -15,6 +15,13 @@ from pywinauto import keyboard, mouse
 # (e.g. "^" = Ctrl, "+" = Shift). Wrapping one in braces types it literally.
 _SPECIAL = set("{}+^%~()")
 
+# Select all text in a field with navigation keys only: go to the end
+# (Ctrl+End for multi-line, End for one line), then select back to the start
+# (Ctrl+Shift+Home, Shift+Home). Why not Ctrl+A? It is a letter shortcut, and
+# with a non-Latin keyboard layout (here: Persian) Qt ignores it, so new text
+# was *added* to the old text. Navigation keys work in every layout.
+SELECT_ALL = "^{END}{END}^+{HOME}+{HOME}"
+
 
 def escape_keys(text: str) -> str:
     text = text.replace("\r\n", "\n").replace("\r", "\n")
@@ -33,7 +40,7 @@ class InputDriver:
 
     def replace_text(self, text: str) -> None:
         """Replace the text of the focused field: select all, then type."""
-        keyboard.send_keys("^a")
+        keyboard.send_keys(SELECT_ALL)
         if text == "":
             keyboard.send_keys("{DEL}")
             return

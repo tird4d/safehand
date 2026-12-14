@@ -39,7 +39,7 @@ steps:
 
   - id: write_letter
     action: type
-    target: { label: "Entlassbrief" }
+    target: { label: "Entlassbrief", field: below }
     value: "{{job.letter}}"
     requires: [check_identity, check_not_already_saved]
 
@@ -60,7 +60,7 @@ steps:
 
   - id: confirm
     action: verify
-    target: { label: "Entlassbrief" }
+    target: { label: "Entlassbrief", field: below }
     expected: "{{job.letter}}"
     mode: fuzzy
     min_similarity: 0.95

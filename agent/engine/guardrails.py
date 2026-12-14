@@ -95,8 +95,9 @@ def check_read(result: ReadResult | None, step_id: str) -> str:
 
 
 def normalize(text: str) -> str:
-    """Line endings and outer whitespace are not real differences."""
-    return text.replace("\r\n", "\n").replace("\r", "\n").strip()
+    """Whitespace is layout, not content: OCR loses empty lines and may read
+    two spaces as one. Every run of whitespace becomes one space."""
+    return " ".join(text.split())
 
 
 def exact_match(actual: str, expected: str) -> bool:
@@ -111,3 +112,13 @@ def similarity(actual: str, expected: str) -> float:
 def contains_token(text: str, token: str) -> bool:
     """True if token appears as a whole word: "JOB-1" must not match "JOB-12"."""
     return re.search(rf"(?<![\w-]){re.escape(token)}(?![\w-])", text) is not None
+
+
+def contains_near_token(text: str, token: str) -> bool:
+    """True if a word differs from token by at most one character.
+
+    For "must be absent" checks on OCR text: OCR may read JOB-1001 as
+    JOB-100l. Missing an existing letter would mean saving it twice, so a
+    near match counts as "maybe present" -> needs_review. Fail safe.
+    """
+    return any(Levenshtein.distance(word, token) <= 1 for word in re.split(r"[\s·]+", text))

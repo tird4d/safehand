@@ -13,7 +13,7 @@ from pathlib import Path
 import yaml
 
 from agent.engine.errors import FlowError
-from agent.locators.base import TARGET_KINDS, Target
+from agent.locators.base import FIELD_POSITIONS, TARGET_KINDS, Target
 
 FLOWS_DIR = Path(__file__).resolve().parent.parent / "flows"
 
@@ -99,13 +99,20 @@ def _parse_step(data: dict) -> Step:
 
 
 def _parse_target(data: dict, step_id: str) -> Target:
-    # Exactly one key, e.g. { label: "Patient-ID" }.
+    # One kind key, e.g. { label: "Patient-ID" }, plus optionally
+    # { field: below } (a list's rows are always below its label).
+    data = dict(data)
+    field = data.pop("field", None)
     if len(data) != 1:
         raise FlowError(f"step {step_id}: target needs exactly one of {TARGET_KINDS}")
     (kind, value), = data.items()
     if kind not in TARGET_KINDS:
         raise FlowError(f"step {step_id}: unknown target kind {kind!r}")
-    return Target(kind=kind, value=str(value))
+    if field is None:
+        field = "below" if kind == "list" else "right"
+    if field not in FIELD_POSITIONS:
+        raise FlowError(f"step {step_id}: field must be one of {FIELD_POSITIONS}")
+    return Target(kind=kind, value=str(value), field=field)
 
 
 _TEMPLATE = re.compile(r"\{\{\s*job\.(\w+)\s*\}\}")

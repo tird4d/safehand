@@ -59,14 +59,23 @@ class Primitives:
 
     def wait_for_text(self, text: str, timeout_s: float) -> None:
         # The message says "text", not the text itself: it may contain a patient ID.
-        self.wait_until(lambda: self.locator.find(Target("text", text)), timeout_s, "text")
+        self.wait_until(lambda: self._sure_find(Target("text", text)), timeout_s, "text")
 
     # ---------- find / act ----------
 
+    def _sure_find(self, target: Target) -> Match | None:
+        # A low-confidence match counts as "not found yet": never click, or
+        # believe a status text, that we are not sure about.
+        m = self.locator.find(target)
+        return m if m and m.confidence >= guardrails.MIN_CONFIDENCE else None
+
     def find(self, target: Target) -> Match:
-        return self.wait_until(
-            lambda: self.locator.find(target), self.find_timeout_s, f"{target.kind} {target.value!r}"
-        )
+        return self.wait_until(lambda: self._sure_find(target), self.find_timeout_s, self._describe(target))
+
+    @staticmethod
+    def _describe(target: Target) -> str:
+        # A "text" target can contain a patient ID: name only its kind.
+        return "text" if target.kind == "text" else f"{target.kind} {target.value!r}"
 
     def click(self, target: Target) -> None:
         m = self.find(target)
@@ -79,9 +88,7 @@ class Primitives:
 
     def read(self, target: Target) -> ReadResult | None:
         try:
-            return self.wait_until(
-                lambda: self.locator.read(target), self.find_timeout_s, f"{target.kind} {target.value!r}"
-            )
+            return self.wait_until(lambda: self.locator.read(target), self.find_timeout_s, self._describe(target))
         except TransientError:
             return None  # guardrails.check_read() turns this into needs_review
 
@@ -98,9 +105,13 @@ class Primitives:
                 raise NeedsReview(f"step {step_id}: similarity {score:.3f} < {min_similarity}")
 
     def verify_absent(self, step_id: str, target: Target, token: str) -> None:
-        text = guardrails.check_read(self.read(target), step_id)
+        result = self.read(target)
+        text = guardrails.check_read(result, step_id)
         if guardrails.contains_token(text, token):
             raise NeedsReview(f"step {step_id}: found on screen, must be absent")
+        # A read that is not 100% sure (OCR) may have changed one character.
+        if result.confidence < 1.0 and guardrails.contains_near_token(text, token):
+            raise NeedsReview(f"step {step_id}: near match on screen, maybe present")
 
     # ---------- popups ----------
 
@@ -117,7 +128,8 @@ class Primitives:
             texts = self.locator.popup_texts()
         if texts is None:
             return
-        popup = next((p for p in known if p.text in texts), None)
+        # "in t", not "== t": OCR may add an icon glyph, e.g. "© Neue Laborwerte verfügbar."
+        popup = next((p for p in known if any(p.text in t for t in texts)), None)
         if popup is None:
             # Do not log the popup text: it could contain patient data.
             raise NeedsReview("unknown popup on screen")

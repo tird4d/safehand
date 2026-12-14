@@ -97,7 +97,9 @@ class MainWindow(QMainWindow):
         self._popup: QMessageBox | None = None  # keep a reference while it is open
 
         self.setWindowTitle("Mini-KIS")
-        self.resize(950, 760)
+        # Tall enough that a normal letter fits in the field without scrolling:
+        # a pixel-based agent can only check the text it can see.
+        self.resize(950, 860)
         self._build_ui()
         self._show_patient(None)
         self._set_status("Bereit")
