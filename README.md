@@ -67,3 +67,47 @@ The last log line shows which locator answered how often (fallbacks are logged).
 Known limits (all fail safe, i.e. end in `needs_review`): at JPEG 50/20 the OCR locator
 does not trust the field boxes (the chain falls back to the UI tree); a saved-letters list
 that is full to its bottom edge may hide rows, so absence cannot be checked; OCR is slow (~1.5 s per look).
+
+## M4 – Gateway (Go)
+
+Central job service: FHIR input, job states, leases, review. The agent **pulls** work
+(hospital PCs sit behind firewalls; the gateway never calls them).
+
+```bash
+# in WSL
+cd gateway
+export GATEWAY_ADMIN_TOKEN=admin-dev GATEWAY_AGENT_TOKENS=pc-1=agent-dev
+go run ./cmd/gateway -addr :8080 -db gateway.db
+go vet ./... && go test ./...
+```
+
+```bash
+# create a job from a FHIR DocumentReference (Git Bash / WSL)
+curl -X POST -H "Authorization: Bearer admin-dev" --data-binary @gateway/examples/discharge_letter.json \
+  "http://localhost:8080/fhir/DocumentReference?target_kis=mini-kis&target_device=pc-1"
+curl -H "Authorization: Bearer admin-dev" http://localhost:8080/jobs
+curl -X POST -H "Authorization: Bearer admin-dev" -d '{"decision":"retry"}' http://localhost:8080/jobs/JOB-12345678/review
+```
+
+```powershell
+# agent pull loop (Windows, Mini-KIS running)
+$env:AGENT_TOKEN = "agent-dev"
+.\.venv\Scripts\python.exe -m agent.main --gateway http://localhost:8080 --device pc-1
+```
+
+| Endpoint | Who | What |
+|---|---|---|
+| `POST /fhir/DocumentReference?target_kis=&target_device=` | admin | validate FHIR, create a `pending` job (400 = no job) |
+| `POST /agent/jobs/claim` | agent | oldest pending job **for the token's device**, with a 5 min lease (204 = no work) |
+| `POST /agent/jobs/{id}/heartbeat` | agent | extend the lease (409 = lease lost) |
+| `POST /agent/jobs/{id}/result` | agent | `done` / `failed` / `needs_review` + reason (409 without a valid lease) |
+| `GET /jobs`, `GET /jobs/{id}` | admin | review view (the list has no letter text) |
+| `POST /jobs/{id}/review` | admin | `retry` (→ pending, with state check) / `done` / `cancel` |
+| `GET /metrics` | admin | jobs by status |
+
+States: `pending → running → done | failed | needs_review`; `needs_review → pending | done | cancelled`.
+An expired lease puts a job back to `pending` with `resume_needs_state_check=true` (never a blind re-run);
+a missed deadline (2 h) sends it to `needs_review` (`deadline_exceeded`). Job IDs are `JOB-` + 8 random
+digits, because the agent reads them back with OCR.
+Auth is a static token per agent (the token decides the device) and one admin token;
+production would use mTLS for agents and OAuth for people.

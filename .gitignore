@@ -10,3 +10,6 @@ agent/state/
 
 # Tesseract language files (large binaries; see README for setup)
 tessdata/
+
+# Gateway database (holds patient data)
+*.db

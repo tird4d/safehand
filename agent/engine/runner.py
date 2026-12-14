@@ -39,10 +39,15 @@ class Runner:
         prims: Primitives,
         checkpoints: CheckpointStore,
         sleep: Callable[[float], None] = time.sleep,
+        may_continue: Callable[[], bool] = lambda: True,
     ) -> None:
         self.prims = prims
         self.checkpoints = checkpoints
         self._sleep = sleep
+        # Asked before every step. False when the gateway took the job back
+        # (lease lost): another agent may run it, so we must not go on,
+        # least of all to the save step.
+        self._may_continue = may_continue
 
     def run(self, flow: Flow, job: dict) -> JobResult:
         job_id = job["id"]
@@ -70,6 +75,8 @@ class Runner:
     def _run_steps(self, flow: Flow, job: dict) -> JobResult:
         succeeded: list[str] = []
         for step in flow.steps:
+            if not self._may_continue():
+                return JobResult("needs_review", "lease lost: stopped before this step", step.id)
             try:
                 guardrails.check_requires(step, set(succeeded))
                 self._run_with_retry(flow, step, job)

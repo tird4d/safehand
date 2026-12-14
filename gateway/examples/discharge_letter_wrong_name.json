@@ -1,0 +1,25 @@
+{
+  "resourceType": "DocumentReference",
+  "status": "current",
+  "type": {
+    "coding": [
+      {
+        "system": "http://loinc.org",
+        "code": "18842-5",
+        "display": "Discharge summary"
+      }
+    ]
+  },
+  "subject": {
+    "reference": "Patient/P-1043",
+    "display": "Anna Müller"
+  },
+  "content": [
+    {
+      "attachment": {
+        "contentType": "text/plain; charset=utf-8",
+        "data": "RW50bGFzc2JyaWVmCgpUaGlzIGpvYiBoYXMgdGhlIHdyb25nIHBhdGllbnQ6IFAtMTA0MyBpcyBBbm5hIE3DtmxsZXIsIG5vdCBBbm5hIE3DvGxsZXIuClRoZSBhZ2VudCBtdXN0IHN0b3AgYXQgY2hlY2tfaWRlbnRpdHkgYW5kIHdyaXRlIG5vdGhpbmcu"
+      }
+    }
+  ]
+}
