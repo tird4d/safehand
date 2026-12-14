@@ -113,8 +113,36 @@ The agent also has a redaction filter as a safety net ([M6](#m6--observability))
 
 ## OCR eval results
 
-*Filled in by M5 (eval harness): field accuracy and confidence on Citrix-like screenshots
-(JPEG 90/50/20, scale 100/150 %), with and without preprocessing.*
+40 Mini-KIS screenshots (5 patients × PNG/JPEG 90/50/20 × 100/150 % scale), 11 tasks each:
+5 *finds* (the click point must be inside the right control) and 6 *reads* (exact text; the letter ≥ 0.95).
+Ground truth comes from the UI tree and the seed data, not from OCR. "Preprocessed" = 3× upscale + threshold,
+as the agent does it; "raw" = Tesseract on the plain screenshot.
+
+| Variant | Correct, preprocessed | Correct, raw | Wrong answers (pre) | Mean confidence (pre) | Usable at 0.80 (pre) |
+|---|---|---|---|---|---|
+| PNG, 100 % | 100 % | 100 % | 0 | 0.89 | 91 % |
+| PNG, 150 % | 87 % | 84 % | 2 | 0.91 | 76 % |
+| JPEG 90, 100 % | 100 % | 100 % | 0 | 0.89 | 91 % |
+| JPEG 90, 150 % | 85 % | 84 % | 3 | 0.91 | 85 % |
+| JPEG 50, 100 % | 73 % | 73 % | 0 | 0.92 | 73 % |
+| JPEG 50, 150 % | 85 % | 73 % | 3 | 0.90 | 76 % |
+| JPEG 20, 100 % | 64 % | 49 % | 0 | 0.93 | 62 % |
+| JPEG 20, 150 % | 58 % | 45 % | 3 | 0.92 | 58 % |
+
+What this shows:
+- **Citrix-like JPEG 90 at 100 % is as good as a clean screenshot.** From JPEG 50 the locator gives
+  *no answer* more often (it does not trust the field boxes) – safe: the chain asks the UI tree, or
+  the job goes to review. At 100 % there were **no wrong answers**, only missing ones.
+- **Preprocessing helps most on bad images** (JPEG 20: 64 % vs 49 %; JPEG 50 at 150 %: 85 % vs 73 %).
+- **All wrong answers come from the 150 % images**, which are scaled with blur. OCR drops umlauts there:
+  "Anna Müller" → "Anna Muller" with **confidence 0.96**, and "Chirurgie 1C" → "Chirurgie IC".
+- So **no confidence threshold separates right from wrong**: 0.80 would let 9 of the 11 wrong reads
+  through. Confidence catches *unreadable* text, not *misread* letters. This is why the identity check
+  does not trust confidence alone: it compares the name **exactly** with the job, so "Anna Muller"
+  ≠ "Anna Müller" → `needs_review`, never a write to the wrong patient. The 0.80 threshold stays as a
+  first filter.
+- Real Windows 150 % renders bigger fonts instead of blurring, so this is the pessimistic case. A fix
+  would be to choose the upscale factor from the measured text height.
 
 ## Next steps / production
 
@@ -144,7 +172,7 @@ under each module. They all fail safe and end in `needs_review`.
 | M2 | Flow engine, primitives, guardrails | [agent/engine/](agent/engine/) |
 | M3 | Locators: OCR, UI tree, vision stub | [agent/locators/](agent/locators/) |
 | M4 | Gateway: jobs, states, leases, FHIR | [gateway/](gateway/) |
-| M5 | OCR eval harness | `eval/` |
+| M5 | OCR eval harness | [eval/](eval/) |
 | M6 | Observability | [agent/observability.py](agent/observability.py) |
 
 ### Setup (Windows, PowerShell)
@@ -254,6 +282,16 @@ a missed deadline (2 h) sends it to `needs_review` (`deadline_exceeded`). Job ID
 digits, because the agent reads them back with OCR.
 Auth is a static token per agent (the token decides the device) and one admin token;
 production would use mTLS for agents and OAuth for people.
+
+### M5 – OCR eval harness
+
+```powershell
+.\.venv\Scripts\python.exe -m eval.make_dataset    # starts its own Mini-KIS, writes eval/data/ (40 images + manifest)
+.\.venv\Scripts\python.exe -m eval.run_ocr_eval    # ~20 s, prints the table, writes eval/results.md
+```
+
+The eval runs the agent's real `OcrLocator` on saved images (it only replaces "take a screenshot").
+Scaling is simulated by resizing the image, as a Citrix client does.
 
 ### M6 – Observability
 

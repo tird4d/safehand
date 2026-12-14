@@ -13,3 +13,6 @@ tessdata/
 
 # Gateway database (holds patient data)
 *.db
+
+# Eval screenshots (regenerate with python -m eval.make_dataset)
+eval/data/
