@@ -1,10 +1,153 @@
 # Operator Prototype
 
-Interview-preparation prototype: a desktop agent that enters a discharge letter
-(*Entlassbrief*) into a hospital system (KIS) by operating its UI.
-See [SPEC.md](SPEC.md). Full README follows in M7.
+A small prototype of a **computer-use agent for hospitals**: a discharge letter (*Entlassbrief*)
+arrives as FHIR, and a desktop agent types it into a hospital system (*KIS*) by operating
+the KIS's UI the way a person would. It uses real mouse and keyboard input and reads the screen with OCR,
+because in Citrix/RDP the agent only gets pixels.
 
-## Setup (Windows, PowerShell)
+I built it to learn the problem hands-on before an interview. The main idea:
+
+> **The locators decide *how* to find things. The engine decides *whether* an action is allowed.**
+> When the agent is unsure, it stops and hands the job to a human (`needs_review`). It never guesses.
+
+The target is **Mini-KIS**, a small PySide6 app I wrote for this. It has similar patients
+(Anna Müller / Anna Möller), random popups, slow saves and failed saves ("chaos").
+
+## Architecture
+
+```mermaid
+flowchart TD
+    IN[FHIR DocumentReference<br/>discharge letter] -->|POST| GW[Go gateway<br/>jobs, states, leases, review, SQLite]
+    GW -->|agent pulls job over HTTPS| ENG
+    ENG -->|heartbeat, result| GW
+
+    subgraph AGENT[Desktop agent - Python, on the doctor's PC]
+        DEF[YAML flow<br/>per KIS + version] -->|loaded + validated| ENG[Flow engine<br/>steps, retries, checkpoints]
+        ENG --> GR[Guardrails<br/>requires, exact identity, confidence, verify]
+        GR --> PR[Primitives<br/>find, click, type, read, verify, wait, popups]
+        PR --> CH[Locator chain]
+        CH --> L1[1. OCR locator<br/>Tesseract, pixels only]
+        CH --> L2[2. UI tree locator<br/>pywinauto UIA]
+        CH -.-> L3[3. Vision model<br/>stub]
+        PR --> IO[Real mouse + keyboard]
+    end
+
+    L1 --> KIS[Mini-KIS]
+    L2 --> KIS
+    IO --> KIS
+    GR -->|unsure| HR[needs_review<br/>human decides: retry / done / cancel]
+    HR --> GW
+    AGENT -.->|JSON logs with job_id, no PHI, metrics| OBS[Observability]
+    EVAL[Eval harness<br/>OCR on Citrix-like screenshots] -.-> L1
+```
+
+One job, step by step ([the flow file](agent/flows/mini_kis/v1/discharge_letter.yaml)):
+open patient → wait for "Patient P-… geöffnet" → **check the name (exact)** →
+**check the job ID is not already in the saved list** → type letter → type job ID as `Referenz` →
+save (the only *write* step) → **read the letter back and compare (fuzzy ≥ 0.95)**.
+
+## Quick start (Windows)
+
+Setup is [below](#setup-windows-powershell). Then:
+
+```powershell
+# terminal 1: the target app
+.\.venv\Scripts\python.exe -m mini_kis.app --chaos low --data $env:TEMP\letters.json
+# terminal 2: one job from a file (don't touch mouse/keyboard while it runs)
+.\.venv\Scripts\python.exe -m agent.main --job agent/examples/job_ok.json --new-id          # -> done
+.\.venv\Scripts\python.exe -m agent.main --job agent/examples/job_wrong_name.json --new-id  # -> needs_review
+# all Python tests (no screen needed)
+.\.venv\Scripts\python.exe -m pytest -q
+```
+
+For the full path, FHIR → gateway → agent, see [M4](#m4--gateway-go).
+
+## Design decisions and trade-offs
+
+**Pull, not push.** Hospital PCs sit behind firewalls and NAT. The agent makes outbound HTTPS calls
+only: it claims a job and gets a **lease** (5 min), which it extends with heartbeats. If the agent
+crashes, the lease expires and the job goes back to `pending`, flagged "check the screen state first".
+A late result after the lease expired is refused (409), so two agents can never both own a job.
+Cost: up to one poll interval of delay (5 s), which is fine for letters.
+
+**OCR first, UI tree second.** Inside Citrix the UI tree is not available, only pixels, so OCR is the primary
+locator and the UI tree is a fallback for locally installed KIS. Both only return **coordinates**.
+Every action is a real click or keystroke, never UIA `invoke`, so the local path and the Citrix
+path behave the same way. OCR is slower (~1.5 s per look) and weaker on bad JPEG. When a field box can't be
+trusted, the locator returns low confidence, and the chain moves on or the engine stops.
+
+**Python for the agent, Go for the gateway.** Python has the Windows automation and OCR tools
+(pywinauto, Tesseract, Pillow), and the agent's speed is limited by the screen, not the CPU. The gateway is
+a small, concurrent network service: Go gives one static binary, a strong standard library (`net/http`,
+`log/slog`) and pure-Go SQLite (no cgo). Between the two there is only HTTP + JSON.
+
+**Guardrails live in the engine, not in the locators.** A locator, and later an AI model, only answers
+"where is X, and how sure am I". Whether to click is decided by rules the engine owns:
+- Load-time checks reject unsafe flows. A `writes` step must `require` every earlier check, identity
+  checks must be `exact`, and `on_fail` must be `needs_review`.
+- At run time: confidence below 0.80 → stop. The write step is **never retried** (it could save twice).
+  `check_not_already_saved` runs before saving. Every save is read back.
+- So a new locator (vision model, AI) can't make the agent less safe.
+
+**Exact vs fuzzy matching, chosen by the cost of a mistake.**
+- Identity (patient name, patient ID, job ID) is **exact**: "Anna Müller" and "Anna Möller" differ by one letter.
+- The letter read-back is **fuzzy (≥ 0.95)**: the agent typed the text itself, and OCR of a long text
+  makes small errors.
+- UI labels allow **one swapped character** but no added letters. JPEG made "geöffnet" into "gedffnet",
+  but "Gespeichert" must never match "Ungespeichert".
+- Checks that something is *absent* use OCR's near-matches against it. The tolerance always points to
+  the safe side.
+
+**Flows are data.** A flow is YAML per KIS, job type and version (`flows/<kis>/v<N>/<job>.yaml`).
+Supporting a new hospital means writing a new file, not new code. A non-developer can review it, and it
+is checked when loaded. Here the flows live in the agent folder. In production they would be stored
+centrally in the gateway and versioned.
+
+**At-least-once delivery + a check before the write = effectively once.** A job can run twice
+(crash, retry after review). The job ID is typed into the KIS (`Referenz`) and shown in the saved
+list, so the second run sees it and stops instead of saving a duplicate. A resumed job restarts from
+step 1, because the screen state is unknown.
+
+**No PHI in logs.** Gateway and agent log IDs, step names, durations and error types only.
+The agent also has a redaction filter as a safety net ([M6](#m6--observability)).
+
+## OCR eval results
+
+*Filled in by M5 (eval harness): field accuracy and confidence on Citrix-like screenshots
+(JPEG 90/50/20, scale 100/150 %), with and without preprocessing.*
+
+## Next steps / production
+
+- **Vision model fallback** as a third locator (the [stub](agent/locators/vision.py) exists). The
+  guardrails stay the same, so it can only help find things, never approve a write.
+- **AI "learn mode"**: watch a person do the task once, then draft a YAML flow. A human reviews and
+  approves it before it runs, and the load-time checks still apply.
+- **Central, versioned flows** in the gateway, assigned per hospital and KIS version, with a staged rollout.
+- **Electron-based agent** (tray app, auto-update, a review UI for the doctor). The automation core
+  stays a separate process.
+- **mTLS** for agents (one certificate per device) and OAuth/OIDC for reviewers, instead of static tokens.
+- **PHI-safe screenshots**: OCR on the device (as here), mask regions before anything leaves the PC,
+  only EU-hosted models, and never store screenshots by default.
+- Smaller items: a `/metrics` endpoint in Prometheus format, alerts on `needs_review` rate, and a field-level
+  DPI/scale calibration per hospital PC.
+
+## What this is not
+
+A prototype, not a product. One KIS, one job type, one PC per token, SQLite. The known limits are listed
+under each module. They all fail safe and end in `needs_review`.
+
+## Modules in detail
+
+| # | Module | Folder |
+|---|---|---|
+| M1 | Mini-KIS (test target app) | [mini_kis/](mini_kis/) |
+| M2 | Flow engine, primitives, guardrails | [agent/engine/](agent/engine/) |
+| M3 | Locators: OCR, UI tree, vision stub | [agent/locators/](agent/locators/) |
+| M4 | Gateway: jobs, states, leases, FHIR | [gateway/](gateway/) |
+| M5 | OCR eval harness | `eval/` |
+| M6 | Observability | [agent/observability.py](agent/observability.py) |
+
+### Setup (Windows, PowerShell)
 
 ```powershell
 python -m venv .venv
@@ -16,7 +159,7 @@ Tesseract language files live in `tessdata/` (not in git): copy `eng.traineddata
 from `C:\Program Files\Tesseract-OCR\tessdata\` and download
 [`deu.traineddata`](https://github.com/tesseract-ocr/tessdata_fast/raw/main/deu.traineddata).
 
-## M1 – Mini-KIS
+### M1 – Mini-KIS
 
 ```powershell
 .\.venv\Scripts\python.exe -m mini_kis.app --chaos low --seed 42   # run the app
@@ -28,7 +171,7 @@ from `C:\Program Files\Tesseract-OCR\tessdata\` and download
 Flags: `--chaos off|low|high`, `--seed <int>`, `--data <letters.json>`.
 Patients: `P-1041` … `P-1045` (`P-1042` Anna Müller and `P-1043` Anna Möller are deliberately similar).
 
-## M2 – Flow engine, primitives, guardrails
+### M2 – Flow engine, primitives, guardrails
 
 Start Mini-KIS first (a fresh `--data` file keeps test runs independent), then run a job:
 
@@ -41,12 +184,12 @@ Start Mini-KIS first (a fresh `--data` file keeps test runs independent), then r
 
 The agent uses the real mouse and keyboard: do not touch them while a job runs.
 Running `job_ok.json` twice ends in `needs_review` on purpose (the letter is already saved);
-use `--job-id JOB-xyz` for a new ID.
+use `--new-id` (or `--job-id JOB-12345678`) for a new ID.
 
 The flow is [agent/flows/mini_kis/v1/discharge_letter.yaml](agent/flows/mini_kis/v1/discharge_letter.yaml).
 In production, flows would be stored centrally in the gateway and versioned; here they live in the agent folder.
 
-## M3 – Locators (OCR, UI tree, vision stub)
+### M3 – Locators (OCR, UI tree, vision stub)
 
 ```powershell
 .\.venv\Scripts\python.exe -m agent.main --job agent/examples/job_ok.json --new-id                       # chain: OCR, then UI tree
@@ -68,7 +211,7 @@ Known limits (all fail safe, i.e. end in `needs_review`): at JPEG 50/20 the OCR 
 does not trust the field boxes (the chain falls back to the UI tree); a saved-letters list
 that is full to its bottom edge may hide rows, so absence cannot be checked; OCR is slow (~1.5 s per look).
 
-## M4 – Gateway (Go)
+### M4 – Gateway (Go)
 
 Central job service: FHIR input, job states, leases, review. The agent **pulls** work
 (hospital PCs sit behind firewalls; the gateway never calls them).
@@ -112,7 +255,7 @@ digits, because the agent reads them back with OCR.
 Auth is a static token per agent (the token decides the device) and one admin token;
 production would use mTLS for agents and OAuth for people.
 
-## M6 – Observability
+### M6 – Observability
 
 Every agent log line is one JSON object on stderr (`agent/observability.py`):
 
