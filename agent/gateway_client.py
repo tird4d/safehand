@@ -75,14 +75,15 @@ class Heartbeat:
         self._thread.join(timeout=5)
 
     def _loop(self) -> None:
+        # This thread has its own log context, so job_id is passed explicitly.
         # Event.wait returns True when stopped, False after every_s seconds.
         while not self._stop.wait(self.every_s):
             try:
                 self.client.heartbeat(self.job_id)
             except LeaseLost:
-                log.warning("job=%s lease lost: stopping before the next step", self.job_id)
+                log.warning("lease lost: stopping before the next step", extra={"job_id": self.job_id})
                 self.lost = True
                 return
             except requests.RequestException as e:
                 # One missed heartbeat is fine: the lease is much longer.
-                log.warning("job=%s heartbeat failed: %s", self.job_id, type(e).__name__)
+                log.warning("heartbeat failed", extra={"job_id": self.job_id, "error": type(e).__name__})

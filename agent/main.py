@@ -46,9 +46,12 @@ from agent.gateway_client import GatewayClient, Heartbeat, LeaseLost  # noqa: E4
 from agent.locators.chain import LocatorChain  # noqa: E402
 from agent.locators.ocr import OcrLocator  # noqa: E402
 from agent.locators.uia import UiaLocator  # noqa: E402
+from agent.observability import Metrics, PhiFilter, current_job, setup_logging  # noqa: E402
 
 STATE_DIR = Path(__file__).resolve().parent / "state" / "checkpoints"
 log = logging.getLogger("agent")
+metrics = Metrics()
+phi: PhiFilter | None = None  # set in main(); guards every log line
 
 
 def make_locator(kind: str, window: str, jpeg_quality: int | None) -> LocatorChain:
@@ -64,18 +67,32 @@ def make_locator(kind: str, window: str, jpeg_quality: int | None) -> LocatorCha
 
 def run_job(job: dict, args: argparse.Namespace, may_continue: Callable[[], bool] = lambda: True) -> JobResult:
     """Load the flow for this job and run it against the KIS on this PC."""
+    current_job.set(job["id"])
+    if phi:
+        phi.protect(job)  # from now on this patient's data is redacted from all logs
+    try:
+        return _run_job(job, args, may_continue)
+    finally:
+        if phi:
+            phi.forget()
+
+
+def _run_job(job: dict, args: argparse.Namespace, may_continue: Callable[[], bool]) -> JobResult:
     try:
         flow = load_flow(flow_path(job["target_kis"], job["job_type"], args.flow_version))
     except (FlowError, KeyError) as e:
-        return JobResult("failed", f"no valid flow: {e}")
+        metrics.add_job("failed", {}, {}, 0)
+        return JobResult("failed", f"no valid flow: {type(e).__name__}")
     if job.get("resume_needs_state_check"):
         # Nothing special to do: the runner always starts at step 1 and
         # checks the real KIS state before any write. Logged for the audit.
-        log.info("job=%s earlier run may have stopped half-way: state check first", job["id"])
+        log.info("earlier run may have stopped half-way: state check first")
     locator = make_locator(args.locator, args.window, args.jpeg_quality)
     prims = Primitives(locator, InputDriver(focus_window=locator.focus))
-    result = Runner(prims, CheckpointStore(STATE_DIR), may_continue=may_continue).run(flow, job)
-    log.info("job=%s locator answers: %s", job["id"], dict(locator.used))
+    runner = Runner(prims, CheckpointStore(STATE_DIR), may_continue=may_continue)
+    result = runner.run(flow, job)
+    metrics.add_job(result.status, runner.step_ms, locator.used, locator.fallbacks)
+    log.info("metrics", extra={"metrics": metrics.summary()})
     return result
 
 
@@ -120,7 +137,7 @@ def run_gateway(args: argparse.Namespace) -> int:
             time.sleep(args.poll_s)
             continue
 
-        log.info("job=%s claimed, attempt %s", job["id"], job.get("attempts"))
+        log.info("job claimed", extra={"job_id": job["id"], "attempt": job.get("attempts")})
         with Heartbeat(client, job["id"], args.heartbeat_s) as hb:
             result = run_job(job, args, may_continue=lambda: not hb.lost)
         report(client, job["id"], result)
@@ -133,19 +150,19 @@ def report(client: GatewayClient, job_id: str, result: JobResult) -> None:
     for attempt in range(1, 4):
         try:
             client.report(job_id, result.status, reason)
-            log.info("job=%s reported %s", job_id, result.status)
+            log.info("result reported", extra={"job_id": job_id, "result": result.status})
             return
         except LeaseLost:
             # The gateway gave the job to someone else. Our result is not
             # accepted; the next run starts with a state check.
-            log.warning("job=%s result not accepted: lease lost", job_id)
+            log.warning("result not accepted: lease lost", extra={"job_id": job_id})
             return
         except requests.RequestException as e:
-            log.warning("job=%s report failed (%s), attempt %d", job_id, type(e).__name__, attempt)
+            log.warning("report failed", extra={"job_id": job_id, "error": type(e).__name__, "attempt": attempt})
             time.sleep(2 * attempt)
     # Could not report: the lease will expire and the job goes back to
     # pending with a state check, so nothing is done twice.
-    log.error("job=%s result could not be reported", job_id)
+    log.error("result could not be reported", extra={"job_id": job_id})
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -165,7 +182,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--jpeg-quality", type=int, help="simulate Citrix: JPEG-compress screenshots (e.g. 50)")
     args = parser.parse_args(argv)
 
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    global phi
+    phi = setup_logging()  # JSON lines on stderr; the result JSON stays alone on stdout
     return run_file(args) if args.job else run_gateway(args)
 
 

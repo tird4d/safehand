@@ -18,6 +18,7 @@ from agent.engine.checkpoints import CheckpointStore
 from agent.engine.errors import FlowError, NeedsReview, TransientError
 from agent.engine.flow import Flow, Step, render
 from agent.engine.primitives import Primitives
+from agent.observability import current_job
 
 log = logging.getLogger(__name__)
 
@@ -48,16 +49,19 @@ class Runner:
         # (lease lost): another agent may run it, so we must not go on,
         # least of all to the save step.
         self._may_continue = may_continue
+        self.step_ms: dict[str, int] = {}  # duration of each successful step, for metrics
 
     def run(self, flow: Flow, job: dict) -> JobResult:
         job_id = job["id"]
+        current_job.set(job_id)  # every log line of this run carries the job ID
+        self.step_ms = {}
         all_steps = [s.id for s in flow.steps]
 
         previous = self.checkpoints.load(job_id)
         if previous == all_steps:
             # Crashed after the last step but before reporting: the work is done.
             # Do not touch the KIS again.
-            log.info("job=%s all steps done in an earlier run", job_id)
+            log.info("all steps done in an earlier run, not touching the KIS")
             self.checkpoints.delete(job_id)
             return JobResult("done", "completed in an earlier run")
         if previous is not None:
@@ -65,10 +69,10 @@ class Runner:
             # the middle of a flow. We start again from step 1: opening the
             # patient and the checks are safe to repeat, and
             # check_not_already_saved looks at the *real* KIS before any write.
-            log.info("job=%s resuming after crash, earlier run completed %s", job_id, previous)
+            log.info("resuming after a crash, starting at step 1", extra={"reason": f"earlier run completed {previous}"})
 
         result = self._run_steps(flow, job)
-        log.info("job=%s result=%s step=%s reason=%s", job_id, result.status, result.step_id, result.reason)
+        log.info("job finished", extra={"result": result.status, "step_id": result.step_id, "reason": result.reason})
         self.checkpoints.delete(job_id)
         return result
 
@@ -105,15 +109,23 @@ class Runner:
                 started = time.monotonic()
                 self._run_step(flow, step, job)
                 ms = int((time.monotonic() - started) * 1000)
-                log.info("job=%s step=%s result=ok attempt=%d duration_ms=%d", job["id"], step.id, attempt, ms)
+                self.step_ms[step.id] = ms
+                log.info("step done", extra={"step_id": step.id, "result": "ok", "attempt": attempt,
+                                             "duration_ms": ms, "locator": self._locator_name()})
                 return
             except TransientError as e:
                 # A step that writes is never repeated blindly: if the first
                 # click did save, a second one would save the letter twice.
                 if step.writes or attempt == MAX_ATTEMPTS:
                     raise
-                log.warning("job=%s step=%s attempt=%d transient: %s", job["id"], step.id, attempt, e)
+                log.warning("step failed, will retry", extra={"step_id": step.id, "result": "transient",
+                                                             "attempt": attempt, "error": str(e)})
                 self._sleep(BACKOFF_S * attempt)
+
+    def _locator_name(self) -> str | None:
+        """Which locator answered last in this step (a chain knows; others are themselves)."""
+        loc = self.prims.locator
+        return getattr(loc, "last_used", None) or getattr(loc, "name", None)
 
     def _run_step(self, flow: Flow, step: Step, job: dict) -> None:
         p = self.prims

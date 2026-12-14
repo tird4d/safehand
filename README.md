@@ -111,3 +111,24 @@ a missed deadline (2 h) sends it to `needs_review` (`deadline_exceeded`). Job ID
 digits, because the agent reads them back with OCR.
 Auth is a static token per agent (the token decides the device) and one admin token;
 production would use mTLS for agents and OAuth for people.
+
+## M6 – Observability
+
+Every agent log line is one JSON object on stderr (`agent/observability.py`):
+
+```json
+{"time": "2026-12-14T16:15:10", "level": "INFO", "logger": "agent.engine.runner", "msg": "step done",
+ "job_id": "JOB-01322716", "step_id": "save", "locator": "uia", "attempt": 1, "duration_ms": 4845, "result": "ok"}
+```
+
+- **Correlation:** `job_id` is on every line (a `ContextVar` set when a job starts), so one
+  `grep JOB-…` shows the whole story, also next to the gateway's log.
+- **No PHI, two layers:** the code only logs IDs, step names, durations and error types – never
+  names, patient IDs, letter text or screenshots. As a safety net, `PhiFilter` knows the current
+  job's PHI (patient ID, name and its parts, letter and its lines) and replaces it with
+  `[PHI REDACTED]` in any message or field. Exceptions log only their type.
+- **Metrics:** after each job a `metrics` line: jobs by status, success rate, mean duration per
+  step, answers per locator and how often the chain fell back.
+
+Check: `python -m pytest -q agent/tests/test_observability.py` (a careless log call gets redacted;
+a whole fake job run logs no PHI and has `job_id` on every line).

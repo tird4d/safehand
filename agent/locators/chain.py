@@ -20,6 +20,8 @@ class LocatorChain:
         self.locators = locators
         self.name = "+".join(loc.name for loc in locators)
         self.used: Counter[str] = Counter()  # which locator answered, how often
+        self.fallbacks = 0  # answers that did not come from the first locator
+        self.last_used: str | None = None
 
     def focus(self) -> None:
         self.locators[0].focus()
@@ -29,7 +31,9 @@ class LocatorChain:
             answer = getattr(loc, method)(*args)
             if answer is not None:
                 self.used[loc.name] += 1
+                self.last_used = loc.name
                 if i > 0:
+                    self.fallbacks += 1
                     log.info("locator fallback: %s answered %s (%s)", loc.name, method, _describe(args))
                 return answer
         return None
