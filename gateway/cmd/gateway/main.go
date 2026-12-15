@@ -3,8 +3,8 @@
 //
 // Run (in WSL):
 //
-//	cp .env.example .env    # once; then change the tokens in .env
-//	go run ./cmd/gateway -addr :8080 -db gateway.db
+//	cp .env.example .env    # once; then change the tokens and settings in .env
+//	go run ./cmd/gateway    # flags (e.g. -addr :9090) override .env
 package main
 
 import (
@@ -30,12 +30,16 @@ func main() {
 	lease := flag.Duration("lease", 5*time.Minute, "lease length (extended by heartbeats)")
 	deadline := flag.Duration("deadline", 2*time.Hour, "max time from job creation to done")
 	checkEvery := flag.Duration("check-every", 15*time.Second, "how often to expire leases and deadlines")
-	envFile := flag.String("env", ".env", "KEY=VALUE file with the tokens (variables already set win)")
+	envFile := flag.String("env", ".env", "KEY=VALUE file with tokens and settings (variables already set win)")
 	flag.Parse()
 
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	if err := loadEnvFile(*envFile); err != nil {
 		log.Error("read env file", "error", err.Error())
+		os.Exit(2)
+	}
+	if err := flagsFromEnv(flag.CommandLine, envSettings); err != nil {
+		log.Error("bad setting", "error", err.Error())
 		os.Exit(2)
 	}
 
@@ -122,6 +126,33 @@ func loadEnvFile(path string) error {
 		value = strings.Trim(strings.TrimSpace(value), `"'`)
 		if _, set := os.LookupEnv(key); !set {
 			os.Setenv(key, value)
+		}
+	}
+	return nil
+}
+
+// envSettings maps flags to the environment variables (.env) that can set them.
+var envSettings = map[string]string{
+	"addr":        "GATEWAY_ADDR",
+	"db":          "GATEWAY_DB",
+	"lease":       "GATEWAY_LEASE",
+	"deadline":    "GATEWAY_DEADLINE",
+	"check-every": "GATEWAY_CHECK_EVERY",
+}
+
+// flagsFromEnv sets each flag from its environment variable, unless the flag
+// was given on the command line. Order: flag > environment/.env > default.
+// flags.Set parses the value like a command-line flag ("5m" for a duration).
+func flagsFromEnv(flags *flag.FlagSet, settings map[string]string) error {
+	given := map[string]bool{}
+	flags.Visit(func(f *flag.Flag) { given[f.Name] = true })
+	for name, key := range settings {
+		value, ok := os.LookupEnv(key)
+		if !ok || given[name] {
+			continue
+		}
+		if err := flags.Set(name, value); err != nil {
+			return fmt.Errorf("%s=%q: %w", key, value, err)
 		}
 	}
 	return nil

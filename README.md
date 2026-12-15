@@ -247,8 +247,8 @@ Central job service: FHIR input, job states, leases, review. The agent **pulls**
 ```bash
 # in WSL
 cd gateway
-cp .env.example .env          # once; then change the tokens in .env (git-ignored)
-go run ./cmd/gateway -addr :8080 -db gateway.db
+cp .env.example .env          # once; then change tokens and settings in .env (git-ignored)
+go run ./cmd/gateway          # flags override .env, e.g. go run ./cmd/gateway -addr :9090
 go vet ./... && go test ./...
 ```
 
@@ -282,8 +282,8 @@ a missed deadline (2 h) sends it to `needs_review` (`deadline_exceeded`). Job ID
 digits, because the agent reads them back with OCR.
 Auth is a static token per agent (the token decides the device) and one admin token;
 production would use mTLS for agents and OAuth for people.
-Tokens come from `gateway/.env` (see [.env.example](gateway/.env.example)); variables already set in the
-shell win over the file.
+Tokens and settings (address/port, database file, lease, deadline) come from `gateway/.env`
+(see [.env.example](gateway/.env.example)). Order: command-line flag > shell variable > `.env` > default.
 
 **Bruno collection** ([gateway/bruno/](gateway/bruno/)): every endpoint, with tests. In Bruno: *Open Collection* →
 `gateway/bruno`, choose the environment **Local**, and enter the secret variables `adminToken` and
