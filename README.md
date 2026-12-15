@@ -197,6 +197,7 @@ from `C:\Program Files\Tesseract-OCR\tessdata\` and download
 ```
 
 Flags: `--chaos off|low|high`, `--seed <int>`, `--data <letters.json>`.
+On Windows you can also double-click **`run_kis.bat`** (chaos low), or pass the same flags: `run_kis.bat --chaos high --seed 42`.
 Patients: `P-1041` … `P-1045` (`P-1042` Anna Müller and `P-1043` Anna Möller are deliberately similar).
 
 ### M2 – Flow engine, primitives, guardrails
