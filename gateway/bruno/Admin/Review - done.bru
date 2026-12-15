@@ -1,0 +1,32 @@
+meta {
+  name: Review - done
+  type: http
+  seq: 9
+}
+
+post {
+  url: {{baseUrl}}/jobs/{{jobId}}/review
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminToken}}
+}
+
+body:json {
+  {
+    "decision": "done"
+  }
+}
+
+tests {
+  test("decision accepted", function () {
+    expect(res.status).to.equal(204);
+  });
+}
+
+docs {
+  A human finished the job by hand in the KIS.
+  Only for a job in needs_review; otherwise 409.
+}

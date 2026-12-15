@@ -1,0 +1,59 @@
+meta {
+  name: Create job - wrong name
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/fhir/DocumentReference?target_kis=mini-kis&target_device={{device}}
+  body: json
+  auth: bearer
+}
+
+params:query {
+  target_kis: mini-kis
+  target_device: {{device}}
+}
+
+auth:bearer {
+  token: {{adminToken}}
+}
+
+body:json {
+  {
+    "resourceType": "DocumentReference",
+    "status": "current",
+    "type": {
+      "coding": [{ "system": "http://loinc.org", "code": "18842-5", "display": "Discharge summary" }]
+    },
+    "subject": { "reference": "Patient/{{patientId}}", "display": "{{patientName}}" },
+    "content": [
+      { "attachment": { "contentType": "text/plain; charset=utf-8", "data": "RW50bGFzc2JyaWVmCgpUaGlzIGpvYiBoYXMgdGhlIHdyb25nIHBhdGllbnQ6IFAtMTA0MyBpcyBBbm5hIE3DtmxsZXIsIG5vdCBBbm5hIE3DvGxsZXIuClRoZSBhZ2VudCBtdXN0IHN0b3AgYXQgY2hlY2tfaWRlbnRpdHkgYW5kIHdyaXRlIG5vdGhpbmcu" } }
+    ]
+  }
+}
+
+vars:pre-request {
+  patientId: P-1043
+  patientName: Anna Müller
+}
+
+script:post-response {
+  // Remember the new job, so "Get job" and "Review" use it.
+  if (res.status === 201) {
+    bru.setVar("jobId", res.body.id);
+  }
+}
+
+tests {
+  test("job created as pending", function () {
+    expect(res.status).to.equal(201);
+    expect(res.body.status).to.equal("pending");
+    expect(res.body.id).to.match(/^JOB-\d{8}$/);
+  });
+}
+
+docs {
+  P-1043 is Anna Möller in the KIS, but this job says Anna Müller.
+  The agent must stop at check_identity (needs_review) and write nothing.
+}

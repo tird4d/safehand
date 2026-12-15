@@ -1,0 +1,32 @@
+meta {
+  name: Review - retry
+  type: http
+  seq: 8
+}
+
+post {
+  url: {{baseUrl}}/jobs/{{jobId}}/review
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminToken}}
+}
+
+body:json {
+  {
+    "decision": "retry"
+  }
+}
+
+tests {
+  test("decision accepted", function () {
+    expect(res.status).to.equal(204);
+  });
+}
+
+docs {
+  A human checked the problem: run the job again (pending, with a screen state check).
+  Only for a job in needs_review; otherwise 409.
+}

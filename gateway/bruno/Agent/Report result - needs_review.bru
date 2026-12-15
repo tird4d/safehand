@@ -1,0 +1,28 @@
+meta {
+  name: Report result - needs_review
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/agent/jobs/{{jobId}}/result
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{agentToken}}
+}
+
+body:json {
+  {
+    "status": "needs_review",
+    "reason": "check_identity: exact verify failed"
+  }
+}
+
+tests {
+  test("result accepted (409 = no valid lease)", function () {
+    expect(res.status).to.equal(204);
+  });
+}

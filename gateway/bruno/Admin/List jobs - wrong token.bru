@@ -1,0 +1,21 @@
+meta {
+  name: List jobs - wrong token
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{baseUrl}}/jobs
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: not-the-admin-token
+}
+
+tests {
+  test("refused without the admin token", function () {
+    expect(res.status).to.equal(401);
+  });
+}

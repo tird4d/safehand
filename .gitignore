@@ -20,3 +20,6 @@ eval/data/
 # Personal notes (not part of the project)
 SPEC.md
 CLAUDE.md
+
+# Secrets (copy .env.example to .env)
+.env

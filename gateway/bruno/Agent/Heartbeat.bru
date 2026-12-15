@@ -1,0 +1,21 @@
+meta {
+  name: Heartbeat
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/agent/jobs/{{jobId}}/heartbeat
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{agentToken}}
+}
+
+tests {
+  test("lease extended (409 = lease lost)", function () {
+    expect(res.status).to.equal(204);
+  });
+}

@@ -1,0 +1,41 @@
+meta {
+  name: Claim
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/agent/jobs/claim
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{agentToken}}
+}
+
+body:json {
+  {
+    "device_id": "{{device}}"
+  }
+}
+
+script:post-response {
+  if (res.status === 200) {
+    bru.setVar("jobId", res.body.id);
+  }
+}
+
+tests {
+  test("a job with a lease (200) or no work (204)", function () {
+    expect(res.status).to.be.oneOf([200, 204]);
+    if (res.status === 200) {
+      expect(res.body.status).to.equal("running");
+    }
+  });
+}
+
+docs {
+  Plays the desktop agent, without Windows: claim the oldest pending job for
+  this device. Don't use it while the real agent runs: you would take its jobs.
+}

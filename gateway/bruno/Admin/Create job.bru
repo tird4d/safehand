@@ -1,0 +1,64 @@
+meta {
+  name: Create job
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/fhir/DocumentReference?target_kis=mini-kis&target_device={{device}}
+  body: json
+  auth: bearer
+}
+
+params:query {
+  target_kis: mini-kis
+  target_device: {{device}}
+}
+
+auth:bearer {
+  token: {{adminToken}}
+}
+
+body:json {
+  {
+    "resourceType": "DocumentReference",
+    "status": "current",
+    "type": {
+      "coding": [{ "system": "http://loinc.org", "code": "18842-5", "display": "Discharge summary" }]
+    },
+    "subject": { "reference": "Patient/{{patientId}}", "display": "{{patientName}}" },
+    "content": [
+      { "attachment": { "contentType": "text/plain; charset=utf-8", "data": "RW50bGFzc2JyaWVmCgpTZWhyIGdlZWhydGUgS29sbGVnaW4sIHNlaHIgZ2VlaHJ0ZXIgS29sbGVnZSwKd2lyIGJlcmljaHRlbiDDvGJlciBIZXJybiBNZWhtZXQgWWlsbWF6LCBzdGF0aW9uw6RyIHZvbSAwOC4xMi4gYmlzIDEyLjEyLjIwMjYuCgpEaWFnbm9zZTogQWt1dGUgQXBwZW5kaXppdGlzIChLMzUuOCkuClRoZXJhcGllOiBMYXBhcm9za29waXNjaGUgQXBwZW5kZWt0b21pZSBhbSAwOC4xMi4yMDI2LgoKTWl0IGZyZXVuZGxpY2hlbiBHcsO8w59lbgpEci4gbWVkLiBNLiBXZWJlcg==" } }
+    ]
+  }
+}
+
+vars:pre-request {
+  patientId: P-1044
+  patientName: Mehmet Yilmaz
+}
+
+script:post-response {
+  // Remember the new job, so "Get job" and "Review" use it.
+  if (res.status === 201) {
+    bru.setVar("jobId", res.body.id);
+  }
+}
+
+tests {
+  test("job created as pending", function () {
+    expect(res.status).to.equal(201);
+    expect(res.body.status).to.equal("pending");
+    expect(res.body.id).to.match(/^JOB-\d{8}$/);
+  });
+}
+
+docs {
+  A new discharge-letter job, as a hospital system would send it (FHIR DocumentReference).
+  Change patientId / patientName under Vars (patients: mini_kis/seed_patients.json).
+  The name must match the KIS exactly, or the agent stops at check_identity.
+
+  The letter is base64 (FHIR rule). For your own text, in WSL:
+    printf 'Entlassbrief\n\nYour text' | base64 -w0
+  and paste the result into "data".
+}

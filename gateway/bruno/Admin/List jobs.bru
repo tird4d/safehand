@@ -1,0 +1,23 @@
+meta {
+  name: List jobs
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{baseUrl}}/jobs
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminToken}}
+}
+
+tests {
+  test("list of jobs, without letter text", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body).to.be.an("array");
+    res.body.forEach((job) => expect(job).to.not.have.property("letter"));
+  });
+}

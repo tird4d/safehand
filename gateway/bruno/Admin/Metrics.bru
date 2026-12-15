@@ -1,0 +1,22 @@
+meta {
+  name: Metrics
+  type: http
+  seq: 11
+}
+
+get {
+  url: {{baseUrl}}/metrics
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminToken}}
+}
+
+tests {
+  test("jobs by status", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body.jobs_by_status).to.be.an("object");
+  });
+}

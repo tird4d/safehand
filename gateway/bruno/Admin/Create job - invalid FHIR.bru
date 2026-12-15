@@ -1,0 +1,39 @@
+meta {
+  name: Create job - invalid FHIR
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/fhir/DocumentReference?target_kis=mini-kis&target_device={{device}}
+  body: json
+  auth: bearer
+}
+
+params:query {
+  target_kis: mini-kis
+  target_device: {{device}}
+}
+
+auth:bearer {
+  token: {{adminToken}}
+}
+
+body:json {
+  {
+    "resourceType": "DocumentReference",
+    "status": "current",
+    "type": {
+      "coding": [{ "system": "http://loinc.org", "code": "11506-3", "display": "Progress note" }]
+    },
+    "subject": { "reference": "Patient/P-1044", "display": "Mehmet Yilmaz" },
+    "content": [{ "attachment": { "contentType": "text/plain", "data": "SGFsbG8=" } }]
+  }
+}
+
+tests {
+  test("not a discharge letter (LOINC 18842-5): refused, no job", function () {
+    expect(res.status).to.equal(400);
+    expect(res.body.error).to.be.a("string");
+  });
+}

@@ -247,7 +247,7 @@ Central job service: FHIR input, job states, leases, review. The agent **pulls**
 ```bash
 # in WSL
 cd gateway
-export GATEWAY_ADMIN_TOKEN=admin-dev GATEWAY_AGENT_TOKENS=pc-1=agent-dev
+cp .env.example .env          # once; then change the tokens in .env (git-ignored)
 go run ./cmd/gateway -addr :8080 -db gateway.db
 go vet ./... && go test ./...
 ```
@@ -282,6 +282,17 @@ a missed deadline (2 h) sends it to `needs_review` (`deadline_exceeded`). Job ID
 digits, because the agent reads them back with OCR.
 Auth is a static token per agent (the token decides the device) and one admin token;
 production would use mTLS for agents and OAuth for people.
+Tokens come from `gateway/.env` (see [.env.example](gateway/.env.example)); variables already set in the
+shell win over the file.
+
+**Bruno collection** ([gateway/bruno/](gateway/bruno/)): every endpoint, with tests. In Bruno: *Open Collection* →
+`gateway/bruno`, choose the environment **Local**, and enter the secret variables `adminToken` and
+`agentToken` once (the values from your `.env`; Bruno keeps them on your PC, not in the files).
+
+- **Admin:** `Create job` sends a FHIR discharge letter (patient under *Vars*) and remembers its `jobId`
+  for `Get job` and `Review`. Also: wrong name, invalid FHIR (400), wrong token (401), list, metrics.
+- **Agent:** `Claim`, `Heartbeat`, `Report result` play the desktop agent, so the whole lifecycle can be
+  tested without Windows. Don't use them while the real agent runs: they would take its jobs.
 
 ### M5 – OCR eval harness
 
