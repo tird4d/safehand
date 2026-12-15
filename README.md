@@ -230,12 +230,39 @@ In production, flows would be stored centrally in the gateway and versioned; her
 `--new-id` gives the job a random numeric ID, so repeated runs do not collide.
 The last log line shows which locator answered how often (fallbacks are logged).
 
-- **OCR locator** ([agent/locators/ocr.py](agent/locators/ocr.py)): screenshot of the window's client area →
-  grayscale, 3× upscale, threshold 130 → Tesseract `deu+eng`, `--psm 11` → word boxes → screen pixels.
-  A field is "the white box next to its label" (`field: right|below` in the flow); the box is trusted
-  only if all four sides end at a frame line.
-- **UI tree locator** ([agent/locators/uia.py](agent/locators/uia.py)): pywinauto, by accessible name.
-- **Vision locator** ([agent/locators/vision.py](agent/locators/vision.py)): stub, future work.
+**What a locator is.** It answers one question for the engine: *where is X, and how sure am I?*
+Every locator has the same small interface ([base.py](agent/locators/base.py)): `find(target)` → a screen
+point + confidence, `read(target)` → text + confidence, `popup_texts()`, `focus()`; `None` means "not found".
+A locator never clicks and never decides: the engine accepts an answer only with confidence ≥ 0.80, and the
+action is always a **real mouse click or keystroke** at the returned point – also with the UI tree, never
+UIA `invoke` or "set text" – so the local path and the Citrix path behave the same.
+
+- **OCR locator** ([agent/locators/ocr.py](agent/locators/ocr.py)) – *looks at the pixels*, like a person.
+  Screenshot of the window's client area → grayscale, 3× upscale, threshold 130 → Tesseract `deu+eng`,
+  `--psm 11` → word boxes → screen pixels. A field is "the white box next to its label"
+  (`field: right|below` in the flow); the box is trusted only if all four sides end at a frame line.
+  **+** needs only pixels, so it works inside Citrix/RDP. **–** slow (~1.5 s per look), weaker on heavy
+  JPEG, and it can misread letters with high confidence (see the eval: "Müller" → "Muller" at 0.96).
+- **UI tree locator** ([agent/locators/uia.py](agent/locators/uia.py)) – *asks Windows*. pywinauto reads the
+  UI Automation tree: each control's accessible name, rectangle and value. **+** fast and exact
+  (confidence 1.0). **–** only for a locally installed KIS: in Citrix there is no tree, only a picture;
+  and older KIS apps often have missing or wrong names.
+- **Chain** ([agent/locators/chain.py](agent/locators/chain.py)) – asks the locators in order (OCR, then the
+  UI tree) and uses the first one that *answers*. If OCR says "not found" (e.g. it does not trust a field
+  box), the UI tree is asked. If OCR answers with low confidence, that answer is used and the engine
+  rejects it (→ retry, then `needs_review`): safe, but the UI tree is not tried. Every fallback is logged
+  and counted (`locator_fallbacks` in the metrics), so a run that only worked thanks to the UI tree is visible.
+- **Vision locator** ([agent/locators/vision.py](agent/locators/vision.py)) – stub. Future: a vision model
+  as the third locator, for layouts that OCR + labels cannot handle. It could help *find* things, but the
+  guardrails stay in the engine, so it could never approve a write.
+
+| `--locator` | Uses | When |
+|---|---|---|
+| `chain` (default) | OCR, then UI tree | normal use |
+| `ocr` | pixels only | show that it works like in Citrix |
+| `uia` | UI tree only | fast local testing, comparison |
+
+`--jpeg-quality N` compresses every screenshot before OCR, to simulate Citrix image quality (OCR only).
 
 Known limits (all fail safe, i.e. end in `needs_review`): at JPEG 50/20 the OCR locator
 does not trust the field boxes (the chain falls back to the UI tree); a saved-letters list
