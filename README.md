@@ -5,7 +5,7 @@ arrives as FHIR, and a desktop agent types it into a hospital system (*KIS*) by 
 the KIS's UI the way a person would. It uses real mouse and keyboard input and reads the screen with OCR,
 because in Citrix/RDP the agent only gets pixels.
 
-I built it to learn the problem hands-on before an interview. The main idea:
+I built it to learn the problem hands-on. The main idea:
 
 > **The locators decide *how* to find things. The engine decides *whether* an action is allowed.**
 > When the agent is unsure, it stops and hands the job to a human (`needs_review`). It never guesses.

@@ -16,3 +16,7 @@ tessdata/
 
 # Eval screenshots (regenerate with python -m eval.make_dataset)
 eval/data/
+
+# Personal notes (not part of the project)
+SPEC.md
+CLAUDE.md
