@@ -294,6 +294,18 @@ Tokens and settings (address/port, database file, lease, deadline) come from `ga
 - **Agent:** `Claim`, `Heartbeat`, `Report result` play the desktop agent, so the whole lifecycle can be
   tested without Windows. Don't use them while the real agent runs: they would take its jobs.
 
+### Agent control panel (optional)
+
+```powershell
+.\.venv\Scripts\python.exe -m agent.ui
+```
+
+A small window instead of the command line: gateway URL, device, token, locator, JPEG quality, poll
+interval, "one job only"; **Start / Stop**, a status line and a readable live log (same PHI filter as the
+console). It runs the same pull loop in a background thread. **Stop** during a job works like a lost
+lease: the agent stops before its next step and reports `needs_review`, so a human decides.
+The panel opens at the right edge of the screen and must not cover the KIS (OCR would read it).
+
 ### M5 – OCR eval harness
 
 ```powershell

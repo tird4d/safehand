@@ -29,6 +29,7 @@ import logging  # noqa: E402
 import os  # noqa: E402
 import secrets  # noqa: E402
 import sys  # noqa: E402
+import threading  # noqa: E402
 import time  # noqa: E402
 from dataclasses import asdict  # noqa: E402
 from pathlib import Path  # noqa: E402
@@ -116,33 +117,43 @@ def run_file(args: argparse.Namespace) -> int:
 # ---------- mode 2: pull loop against the gateway ----------
 
 
-def run_gateway(args: argparse.Namespace) -> int:
-    token = os.environ.get("AGENT_TOKEN", "")
+def run_gateway(args: argparse.Namespace, stop: threading.Event | None = None, token: str | None = None) -> int:
+    """stop: set it to end the loop (the UI's Stop button). Mid-job, the
+    runner stops before its next step, like after a lost lease, and the job
+    is reported as needs_review: a human decides what happens next."""
+    stop = stop or threading.Event()
+    token = token or os.environ.get("AGENT_TOKEN", "")
     if not token:
         log.error("set AGENT_TOKEN to this device's gateway token")
         return 2
     client = GatewayClient(args.gateway, token, args.device)
     log.info("agent for device %s, pulling from %s", args.device, args.gateway)
-    while True:
+    while not stop.is_set():
         try:
             job = client.claim()
         except requests.RequestException as e:
             log.warning("gateway unreachable (%s), trying again in %ss", type(e).__name__, args.poll_s)
-            time.sleep(args.poll_s)
+            stop.wait(args.poll_s)  # like sleep, but wakes up at once on Stop
             continue
         if job is None:
             if args.once:
                 log.info("no work")
                 return 0
-            time.sleep(args.poll_s)
+            stop.wait(args.poll_s)
             continue
 
         log.info("job claimed", extra={"job_id": job["id"], "attempt": job.get("attempts")})
-        with Heartbeat(client, job["id"], args.heartbeat_s) as hb:
-            result = run_job(job, args, may_continue=lambda: not hb.lost)
+        try:
+            with Heartbeat(client, job["id"], args.heartbeat_s) as hb:
+                result = run_job(job, args, may_continue=lambda: not hb.lost and not stop.is_set())
+        except Exception as e:  # e.g. KIS window missing or found twice: a human must look
+            log.error("job stopped by an agent error", extra={"job_id": job["id"], "error": type(e).__name__})
+            result = JobResult("needs_review", f"agent error: {type(e).__name__}")
         report(client, job["id"], result)
         if args.once:
             return 0 if result.status == "done" else 1
+    log.info("stopped")
+    return 0
 
 
 def report(client: GatewayClient, job_id: str, result: JobResult) -> None:

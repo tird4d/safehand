@@ -80,7 +80,7 @@ class Runner:
         succeeded: list[str] = []
         for step in flow.steps:
             if not self._may_continue():
-                return JobResult("needs_review", "lease lost: stopped before this step", step.id)
+                return JobResult("needs_review", "stopped before this step (lease lost or stop requested)", step.id)
             try:
                 guardrails.check_requires(step, set(succeeded))
                 self._run_with_retry(flow, step, job)
