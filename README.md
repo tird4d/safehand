@@ -198,6 +198,7 @@ from `C:\Program Files\Tesseract-OCR\tessdata\` and download
 
 Flags: `--chaos off|low|high`, `--seed <int>`, `--data <letters.json>`.
 On Windows you can also double-click **`run_kis.bat`** (chaos low), or pass the same flags: `run_kis.bat --chaos high --seed 42`.
+Its window closes at once (Mini-KIS runs with `pythonw`, without a console).
 Patients: `P-1041` … `P-1045` (`P-1042` Anna Müller and `P-1043` Anna Möller are deliberately similar).
 
 ### M2 – Flow engine, primitives, guardrails
@@ -298,7 +299,7 @@ Tokens and settings (address/port, database file, lease, deadline) come from `ga
 ### Agent control panel (optional)
 
 ```powershell
-.\.venv\Scripts\python.exe -m agent.ui
+.\.venv\Scripts\python.exe -m agent.ui      # or double-click run_agent_ui.bat
 ```
 
 A small window instead of the command line: gateway URL, device, token, locator, JPEG quality, poll

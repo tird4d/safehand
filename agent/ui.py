@@ -14,6 +14,7 @@ import argparse
 import json
 import logging
 import os
+import sys
 import threading
 
 from agent import main as agent  # first: it makes the process DPI-aware
@@ -167,7 +168,9 @@ class Panel(QWidget):
 def main() -> int:
     app = QApplication([])
     panel = Panel()
-    agent.phi = setup_logging()  # JSON on the console, as in the command line
+    # JSON on the console, as in the command line. Started with pythonw (run_agent_ui.bat)
+    # there is no console (sys.stderr is None): then only the panel shows the log.
+    agent.phi = setup_logging(sys.stderr or open(os.devnull, "w"))
     handler = PanelLogHandler(panel.bridge)
     handler.addFilter(agent.phi)  # the panel gets the same PHI guard
     logging.getLogger().addHandler(handler)
