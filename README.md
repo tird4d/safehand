@@ -1,4 +1,4 @@
-# Operator Prototype
+# Safehand
 
 A small prototype of a **computer-use agent for hospitals**: a discharge letter (*Entlassbrief*)
 arrives as FHIR, and a desktop agent types it into a hospital system (*KIS*) by operating
